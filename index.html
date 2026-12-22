@@ -35,12 +35,13 @@ input{flex:1;min-width:0}
 const $=id=>document.getElementById(id);
 const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
 const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let vkey=get('vkey'),ctx=null,src=null;
 let key=get('key'),hist=[],rec=null,busy=false;
 try{hist=JSON.parse(get('hist'))||[]}catch(e){}
 
 const SYS=`Du bist J.A.R.V.I.S., der KI-Butler im Stil von Tony Starks Assistenten. Du sprichst Deutsch, redest den Nutzer immer mit "Sir" an, bist höflich, britisch-trocken, schlagfertig und knapp (1-3 Sätze, außer er will Details). Du verstehst Umgangssprache und Versprecher. Du erfindest nichts und behauptest nie, etwas getan zu haben, was du nicht kannst (du kannst nur reden und Webseiten zum Öffnen anbieten).
 Antworte ausschließlich als JSON: {"heard":"was der Nutzer gesagt hat","say":"deine Antwort","url":""}
-url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständige https-Adresse, Suche z.B. https://www.google.com/search?q=... oder https://www.youtube.com/results?search_query=...). Sage dann, dass die Seite bereitsteht.`;
+url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständige https-Adresse, Suche z.B. https://www.google.com/search?q=... oder https://www.youtube.com/results?search_query=...). Sage dann kurz, dass du die Seite öffnest.`;
 
 function icon(){const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');x.fillStyle='#02080f';x.fillRect(0,0,180,180);x.strokeStyle='#3fd8ff';x.lineWidth=10;for(const r of[65,35]){x.beginPath();x.arc(90,90,r,0,7);x.stroke()}x.fillStyle='#e8fbff';x.beginPath();x.arc(90,90,14,0,7);x.fill();const l=document.createElement('link');l.rel='apple-touch-icon';l.href=c.toDataURL();document.head.appendChild(l)}
 icon();
@@ -48,12 +49,37 @@ icon();
 function add(text,me){const d=document.createElement('div');d.className='m'+(me?' me':'');d.textContent=text;$('log').appendChild(d);$('log').scrollTop=1e9}
 function state(c,t){document.body.className=c;$('status').textContent=t}
 
-function setup(){const k=prompt('Groq-Key (gsk_…) oder Gemini-Key einfügen:',key);if(k!==null){key=k.trim();put('key',key)}}
+function setup(){
+ const k=prompt('Groq-Key (gsk_…) oder Gemini-Key:',key);if(k!==null){key=k.trim();put('key',key)}
+ if(key.startsWith('gsk_')){const v=prompt('Für die JARVIS-Stimme: Gemini-Key (leer = iPhone-Stimme):',vkey);if(v!==null){vkey=v.trim();put('vkey',vkey)}}
+}
 $('cfg').onclick=setup;
 
-let unlocked=false;
-function unlock(){if(!unlocked&&window.speechSynthesis){speechSynthesis.speak(new SpeechSynthesisUtterance(' '));unlocked=true}}
-function speak(t){if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t),v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de'));u.voice=v.find(v=>/Markus|Yannick|Martin|Viktor/.test(v.name))||v[0]||null;u.lang='de-DE';u.pitch=.8;u.rate=1.05;speechSynthesis.speak(u)}
+function unlock(){
+ if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();if(window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance(' '))}
+ ctx.resume();
+}
+function hush(){try{src&&src.stop()}catch(e){}src=null;window.speechSynthesis?.cancel()}
+function local(t){return new Promise(done=>{
+ if(!window.speechSynthesis)return done();
+ speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(t),v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de'));
+ u.voice=v.find(v=>/Markus|Yannick|Martin|Viktor/.test(v.name))||v[0]||null;u.lang='de-DE';u.pitch=.8;
+ u.onend=u.onerror=done;setTimeout(done,2000+t.length*90);speechSynthesis.speak(u);
+})}
+async function speak(t){
+ hush();
+ const k=key.startsWith('gsk_')?vkey:key;
+ if(!k)return local(t);
+ try{
+  const j=await api('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent',{method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:t,speechMetadata:{style:'calm, refined British AI butler, deep, precise, dry wit, speaking German'}}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}}})});
+  const d=j.candidates[0].content.parts[0].inlineData,bytes=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));
+  let buf;
+  if(String.fromCharCode(...bytes.slice(0,4))==='RIFF')buf=await ctx.decodeAudioData(bytes.buffer);
+  else{const p=new Int16Array(bytes.buffer,0,bytes.length>>1);buf=ctx.createBuffer(1,p.length,24000);const c=buf.getChannelData(0);p.forEach((x,i)=>c[i]=x/32768)}
+  await new Promise(done=>{src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);src.onended=done;src.start()});
+ }catch(e){$('status').textContent='Stimme nicht verfügbar: '+e.message;await local(t)}
+}
 
 async function api(url,opt){const r=await fetch(url,opt),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status+' '+(j.error?.message||''));return j}
 
@@ -82,11 +108,13 @@ async function ask(text,audio){
    out=j.candidates[0].content.parts.map(p=>p.text||'').join('');
   }
   const a=JSON.parse(out),said=text||a.heard||'(Sprachnachricht)';
-  add(said,true);add(a.say);speak(a.say);
+  add(said,true);add(a.say);
   if(/^https:\/\//.test(a.url||'')){const l=document.createElement('a');l.className='go';l.href=a.url;l.target='_blank';l.rel='noopener';l.textContent='Öffnen: '+new URL(a.url).hostname;$('log').appendChild(l);$('log').scrollTop=1e9}
   hist.push({role:'user',content:said},{role:'assistant',content:JSON.stringify({say:a.say,url:a.url||''})});
   hist=hist.slice(-20);put('hist',JSON.stringify(hist));
   state('','Zu Ihren Diensten, Sir.');
+  await speak(a.say);
+  if(/^https:\/\//.test(a.url||''))location.href=a.url;
  }catch(e){state('','Verzeihung, Sir: '+e.message)}
  busy=false;
 }
@@ -98,7 +126,7 @@ $('core').onclick=async()=>{
  if(busy)return;
  if(!key){setup();return}
  try{
-  speechSynthesis?.cancel();
+  hush();
   const s=await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:true,echoCancellation:true,autoGainControl:true}});
   const parts=[];rec=new MediaRecorder(s);
   rec.ondataavailable=e=>parts.push(e.data);
