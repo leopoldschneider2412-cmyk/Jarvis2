@@ -28,14 +28,16 @@ input{flex:1;min-width:0}
 </head>
 <body>
 <button id="core" aria-label="Sprechen"></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir.</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 3)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"><button>➤</button><button type="button" id="cfg">⚙︎</button></form>
 <script>
 const $=id=>document.getElementById(id);
 const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
 const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
-let vkey=get('vkey'),ctx=null,src=null;
+let vkey=get('vkey'),unlocked=false;
+const player=new Audio();
+const mode=t=>{try{navigator.audioSession.type=t}catch(e){}};
 let key=get('key'),hist=[],rec=null,busy=false;
 try{hist=JSON.parse(get('hist'))||[]}catch(e){}
 
@@ -55,11 +57,17 @@ function setup(){
 }
 $('cfg').onclick=setup;
 
-function unlock(){
- if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();if(window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance(' '))}
- ctx.resume();
+function wav(pcm){
+ const h=new DataView(new ArrayBuffer(44)),w=(o,t)=>[...t].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');h.setUint32(4,36+pcm.length,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,24000,true);h.setUint32(28,48000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,pcm.length,true);
+ return new Blob([h,pcm],{type:'audio/wav'});
 }
-function hush(){try{src&&src.stop()}catch(e){}src=null;window.speechSynthesis?.cancel()}
+function unlock(){
+ if(unlocked)return;unlocked=true;
+ player.src=URL.createObjectURL(wav(new Uint8Array(480)));player.play().catch(()=>{unlocked=false});
+ window.speechSynthesis?.speak(new SpeechSynthesisUtterance(' '));
+}
+function hush(){player.pause();window.speechSynthesis?.cancel()}
 function local(t){return new Promise(done=>{
  if(!window.speechSynthesis)return done();
  speechSynthesis.cancel();
@@ -68,20 +76,20 @@ function local(t){return new Promise(done=>{
  u.onend=u.onerror=done;setTimeout(done,2000+t.length*90);speechSynthesis.speak(u);
 })}
 async function speak(t){
- hush();
+ hush();mode('playback');
  const k=key.startsWith('gsk_')?vkey:key;
  if(!k)return local(t);
  try{
   const j=await api('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent',{method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:t,speechMetadata:{style:'calm, refined British AI butler, deep, precise, dry wit, speaking German'}}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}}})});
   const d=j.candidates[0].content.parts[0].inlineData,bytes=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));
-  let buf;
-  if(String.fromCharCode(...bytes.slice(0,4))==='RIFF')buf=await ctx.decodeAudioData(bytes.buffer);
-  else{const p=new Int16Array(bytes.buffer,0,bytes.length>>1);buf=ctx.createBuffer(1,p.length,24000);const c=buf.getChannelData(0);p.forEach((x,i)=>c[i]=x/32768)}
-  await new Promise(done=>{src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);src.onended=done;src.start()});
+  URL.revokeObjectURL(player.src);
+  player.src=URL.createObjectURL(String.fromCharCode(...bytes.slice(0,4))==='RIFF'?new Blob([bytes],{type:'audio/wav'}):wav(bytes));
+  await player.play();
+  await new Promise(done=>{player.onended=player.onpause=done;setTimeout(done,3000+t.length*120)});
  }catch(e){$('status').textContent='Stimme nicht verfügbar: '+e.message;await local(t)}
 }
 
-async function api(url,opt){const r=await fetch(url,opt),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status+' '+(j.error?.message||''));return j}
+async function api(url,opt){const c=new AbortController(),timer=setTimeout(()=>c.abort(),25000);let r;try{r=await fetch(url,{...opt,signal:c.signal})}catch(e){throw new Error(c.signal.aborted?'Zeitüberschreitung, bitte noch einmal.':e.message)}finally{clearTimeout(timer)}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status+' '+(j.error?.message||''));return j}
 
 async function ask(text,audio){
  if(busy)return;
@@ -113,8 +121,7 @@ async function ask(text,audio){
   hist.push({role:'user',content:said},{role:'assistant',content:JSON.stringify({say:a.say,url:a.url||''})});
   hist=hist.slice(-20);put('hist',JSON.stringify(hist));
   state('','Zu Ihren Diensten, Sir.');
-  await speak(a.say);
-  if(/^https:\/\//.test(a.url||''))location.href=a.url;
+  speak(a.say).then(()=>{if(/^https:\/\//.test(a.url||''))location.href=a.url});
  }catch(e){state('','Verzeihung, Sir: '+e.message)}
  busy=false;
 }
@@ -126,7 +133,7 @@ $('core').onclick=async()=>{
  if(busy)return;
  if(!key){setup();return}
  try{
-  hush();
+  hush();mode('play-and-record');
   const s=await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:true,echoCancellation:true,autoGainControl:true}});
   const parts=[];rec=new MediaRecorder(s);
   rec.ondataavailable=e=>parts.push(e.data);
