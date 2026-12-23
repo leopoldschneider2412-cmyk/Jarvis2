@@ -58,7 +58,7 @@ html,body{overflow:hidden;width:100%}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 16)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 17)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -223,9 +223,16 @@ const b64=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.re
 
 let wake=false,talking=0,pending=false,starting=false;
 const NAME=/(j|dsch|tsch|ch)[aäá]r?[vwf][ieíy][szß]/i;
+function band(ctx,src,low,high){
+ let n=src;for(const [type,f] of[['highpass',low],['highpass',low],['lowpass',high]]){const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=f;n.connect(b);n=b}
+ return n;
+}
+async function clean(b){
+ try{const o=new OfflineAudioContext(1,b.length,b.sampleRate),n=o.createBufferSource();n.buffer=b;band(o,n,110,7000).connect(o.destination);n.start();return await o.startRendering()}catch(e){return b}
+}
 async function toWav(blob){
  try{
-  const b=await actx.decodeAudioData(await blob.arrayBuffer()),d=b.getChannelData(0),step=b.sampleRate/16000,p=new Int16Array(Math.floor(d.length/step));
+  const b=await clean(await actx.decodeAudioData(await blob.arrayBuffer())),d=b.getChannelData(0),step=b.sampleRate/16000,p=new Int16Array(Math.floor(d.length/step));
   for(let i=0;i<p.length;i++){const from=Math.floor(i*step),to=Math.floor((i+1)*step);let n=0;for(let k=from;k<to;k++)n+=d[k];p[i]=Math.max(-1,Math.min(1,n/(to-from)))*32767}
   return wav(new Uint8Array(p.buffer),16000);
  }catch(e){return blob}
@@ -237,14 +244,15 @@ async function stt(blob){
  return (await api('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd})).text.trim();
 }
 function watch(r){
- const src=actx.createMediaStreamSource(mic),an=actx.createAnalyser(),d=new Uint8Array(an.fftSize);src.connect(an);
+ const src=actx.createMediaStreamSource(mic),an=actx.createAnalyser(),d=new Uint8Array(an.fftSize);
+ (actx.createBiquadFilter?band(actx,src,180,3500):src).connect(an);
  const start=Date.now();let floor=.02,peak=0,voiced=0,last=start;
  const id=setInterval(()=>{
   if(rec!==r){clearInterval(id);src.disconnect();return}
   an.getByteTimeDomainData(d);
   const v=Math.sqrt(d.reduce((n,x)=>n+((x-128)/128)**2,0)/d.length),now=Date.now();
   floor=Math.min(v+.002,floor*1.03);
-  if(v>Math.max(.015,floor*2.5,peak*.25)){voiced++;last=now;peak=Math.max(peak*.98,v)}
+  if(v>Math.max(.02,floor*3,peak*.3)){voiced++;last=now;peak=Math.max(peak*.98,v)}
   r.spoke=voiced>2;
   if((r.spoke&&now-last>1200)||now-start>20000||(!r.spoke&&now-start>8000))r.stop();
  },80);
