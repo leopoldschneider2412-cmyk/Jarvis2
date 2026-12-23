@@ -54,19 +54,31 @@ header #camb{background:none;border:0;color:inherit;font:inherit}
 #cur{display:none;position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px;border:2px solid #5fe3ff;border-radius:50%;box-shadow:0 0 12px #3fd8ff;pointer-events:none;z-index:9}
 #cur.pinch{background:#ffb347aa;border-color:#ffb347}
 .aim{outline:2px solid #ffb347}
+#d3{display:none;flex:1 1 0;min-height:0;width:100%;max-width:600px;flex-direction:column;gap:6px}
+.d3 #d3{display:flex}
+#view{flex:1;min-height:0;position:relative;border:1px solid #1b6f8f;overflow:hidden;touch-action:none}
+#view canvas{position:absolute;inset:0;width:100%;height:100%}
+#bar{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+#bar button{font:13px system-ui,sans-serif;background:#061724;color:#bfefff;border:1px solid #1b6f8f;padding:8px 10px}
+html.d3 #core{width:96px;height:96px;margin-top:4px}
+html.d3 #log{flex:0 1 auto;max-height:18vh;margin-bottom:0}
 </style>
 </head>
 <body>
 <header><b>J.A.R.V.I.S.</b><span><span id="clock"></span> <button type="button" id="camb" aria-label="Kamera">◉</button> <button type="button" id="cfg" aria-label="Einstellungen">⚙︎</button></span></header>
 <div id="cur"></div>
 <video id="v" playsinline muted autoplay></video>
+<div id="d3"><div id="view"></div><div id="bar">
+<button type="button" data-v="solid">Farbe</button><button type="button" data-v="holo">Hologramm</button><button type="button" data-v="inside">Innenansicht</button>
+<button type="button" id="load">Datei laden</button><button type="button" id="save">Speichern</button><button type="button" id="close3">Schließen</button>
+<input type="file" id="file" hidden></div></div>
 <button id="core" aria-label="Sprechen"><svg viewBox="-100 -100 200 200" fill="none" stroke="#5fe3ff">
 <g class="a"><circle r="96" stroke-width="2" stroke-dasharray="110 25 40 25"/><circle r="89" stroke-width="5" stroke-dasharray="2 7" opacity=".6"/></g>
 <g class="b"><circle r="76" stroke-width="7" stroke-dasharray="80 40" opacity=".8"/><circle r="66" stroke-width="1"/></g>
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 21)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 22)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -96,6 +108,110 @@ Kalender: add = neue Termine [{"date":"JJJJ-MM-TT","time":"HH:MM oder leer","tit
 remember: neue dauerhafte Fakten über den Nutzer (Name, Vorlieben, Gewohnheiten, Pläne, Personen), je ein kurzer Satz, nichts doppelt, niemals Passwörter oder Keys. forget: Einträge aus dem Gedächtnis (wortgleich), die er löschen will oder die veraltet sind. Nutze dein Gedächtnis natürlich, um ihn besser zu bedienen.
 Will er eine APP öffnen, nutze als url: youtube:// , whatsapp:// , spotify:// , instagram://app , snapchat:// , maps:// , music:// , tg:// , mailto: . Für jede andere App: shortcuts://run-shortcut?name=<App-Name, URL-codiert> und sage, dass er dafür einen Kurzbefehl mit genau diesem Namen braucht.
 url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständige https-Adresse, Suche z.B. https://www.google.com/search?q=... oder https://www.youtube.com/results?search_query=...). Sage dann kurz, dass du die Seite öffnest.`;
+
+const S3=`
+Du hast außerdem einen 3D-Modus und KANNST dort Modelle bauen und ändern. Ergänze im JSON das Feld "d3": null oder {"mode":true|false|null,"build":"","view":"solid"|"holo"|"inside"|null}.
+mode true: er will in den 3D-Modus ("3D Modus", "3D an"); false: er will ihn verlassen. build: nur wenn er etwas in 3D erstellen oder am aktuellen Modell ändern will: genaue Beschreibung auf Deutsch, sonst "". view: Hologramm, Innenansicht oder normale Farben. Bei build sage nur kurz, dass du es konstruiert hast.`;
+let T=null,model=null,spec=null,view='solid';
+try{spec=JSON.parse(get('spec'))}catch(e){}
+function open3(){
+ document.documentElement.classList.add('d3');
+ return T||(T=init3().catch(e=>{T=null;throw e}));
+}
+async function init3(){
+ const lib='https://cdn.jsdelivr.net/npm/three@0.170.0',ex=lib+'/examples/jsm/';
+ const[THREE,O,L,E]=await Promise.all([import(lib+'/+esm'),import(ex+'controls/OrbitControls.js/+esm'),import(ex+'loaders/GLTFLoader.js/+esm'),import(ex+'exporters/GLTFExporter.js/+esm')]);
+ const box=$('view'),ren=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ ren.setPixelRatio(Math.min(devicePixelRatio,2));box.appendChild(ren.domElement);
+ const scene=new THREE.Scene(),cam3=new THREE.PerspectiveCamera(45,1,.01,100);cam3.position.set(3,2,4);
+ const sun=new THREE.DirectionalLight(0xffffff,2);sun.position.set(3,5,4);
+ scene.add(new THREE.HemisphereLight(0xffffff,0x224466,1.6),sun);
+ const grid=new THREE.GridHelper(6,12,0x3fd8ff,0x14506b);grid.position.y=-1.3;scene.add(grid);
+ const ctl=new O.OrbitControls(cam3,ren.domElement);ctl.autoRotate=true;ctl.enableDamping=true;
+ new ResizeObserver(()=>{const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam3.aspect=w/h;cam3.updateProjectionMatrix()}).observe(box);
+ ren.setAnimationLoop(()=>{if(!box.clientWidth)return;ctl.update();ren.render(scene,cam3)});
+ const t={THREE,scene,Loader:L.GLTFLoader,Exporter:E.GLTFExporter};
+ if(spec)show(t,make(THREE,spec));
+ return t;
+}
+function make(THREE,s){
+ const g=new THREE.Group(),n=(v,f)=>Number.isFinite(+v)?+v:f;
+ for(const p of (s.parts||[]).slice(0,150)){
+  const d=p.d||[],a=n(d[0],1),b=n(d[1],a),c=n(d[2],a);let geo;
+  if(p.s==='sphere')geo=new THREE.SphereGeometry(.5,24,16).scale(a,b,c);
+  else if(p.s==='cylinder')geo=new THREE.CylinderGeometry(a/2,c/2,b,24);
+  else if(p.s==='cone')geo=new THREE.ConeGeometry(a/2,b,24);
+  else if(p.s==='torus')geo=new THREE.TorusGeometry(a/2,b/2,12,32);
+  else if(p.s==='capsule')geo=new THREE.CapsuleGeometry(a/2,Math.max(0,b-a),6,16);
+  else geo=new THREE.BoxGeometry(a,b,c);
+  const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:p.c||'#8899aa',roughness:.6}));
+  m.position.set(...[0,1,2].map(i=>n(p.p?.[i],0)));
+  m.rotation.set(...[0,1,2].map(i=>n(p.r?.[i],0)*Math.PI/180));
+  m.userData.inner=!!p.inner;g.add(m);
+ }
+ return g;
+}
+function show(t,obj){
+ const{THREE,scene}=t;if(model)scene.remove(model);
+ const b=new THREE.Box3().setFromObject(obj),size=b.getSize(new THREE.Vector3()),mid=b.getCenter(new THREE.Vector3());
+ const k=2.4/(Math.max(size.x,size.y,size.z)||1);
+ model=new THREE.Group();obj.position.sub(mid);model.add(obj);model.scale.setScalar(k);
+ scene.add(model);look(t,view);
+}
+function look(t,v){
+ const{THREE}=t;view=v;
+ model?.traverse(o=>{
+  if(!o.isMesh)return;
+  const orig=o.userData.orig||(o.userData.orig=o.material);
+  if(v==='holo')o.material=new THREE.MeshBasicMaterial({color:0x5fe3ff,wireframe:true,transparent:true,opacity:.45});
+  else if(v==='inside'&&!o.userData.inner){const m=(Array.isArray(orig)?orig[0]:orig).clone();m.transparent=true;m.opacity=.18;m.depthWrite=false;o.material=m}
+  else o.material=orig;
+ });
+}
+async function build(wish){
+ const sys=`Du bist ein 3D-Konstrukteur. Baue das gewünschte Objekt aus Grundformen. Antworte nur als JSON: {"name":"","parts":[{"s":"box|sphere|cylinder|cone|torus|capsule","p":[x,y,z],"d":[..],"r":[x,y,z],"c":"#rrggbb","inner":false}]}
+y zeigt nach oben, p ist die Mitte des Teils, r in Grad. d: box [Breite,Höhe,Tiefe]; sphere [dx,dy,dz]; cylinder [Durchmesser oben,Höhe,Durchmesser unten]; cone [Durchmesser,Höhe]; torus [Durchmesser,Dicke] (liegt in der xy-Ebene); capsule [Durchmesser,Höhe].
+20 bis 80 Teile, richtige Proportionen, Teile berühren sich ohne Lücken. Sinnvolles Innenleben (Motor, Sitze, Möbel) bekommt "inner":true. Gibt es ein aktuelles Modell und der Wunsch ändert es, gib das ganze geänderte Modell zurück.`;
+ const user='Aktuelles Modell: '+JSON.stringify(spec)+'\nWunsch: '+wish;
+ let out;
+ if(key.startsWith('gsk_')){
+  const j=await api('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-120b',reasoning_effort:'low',response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:user}]})});
+  out=j.choices[0].message.content;
+ }else{
+  const j=await gemini({method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:sys}]},generationConfig:{responseMimeType:'application/json'},contents:[{role:'user',parts:[{text:user}]}]})},true);
+  out=j.candidates[0].content.parts.map(p=>p.text||'').join('');
+ }
+ const s=JSON.parse(out);
+ if(!s.parts?.length)throw new Error('Das Modell kam leer zurück.');
+ return s;
+}
+async function do3(c){
+ if(c.mode===false){document.documentElement.classList.remove('d3');return}
+ if(!(c.mode||c.build||c.view))return;
+ const t=await open3();
+ if(c.build){
+  $('status').textContent='Ich konstruiere, Sir …';
+  const s=await build(c.build);spec=s;put('spec',JSON.stringify(s));show(t,make(t.THREE,s));
+ }
+ if(c.view)look(t,c.view);
+}
+const fail3=e=>{$('status').textContent='3D-Fehler: '+e.message};
+for(const b of document.querySelectorAll('[data-v]'))b.onclick=()=>open3().then(t=>look(t,b.dataset.v)).catch(fail3);
+$('close3').onclick=()=>document.documentElement.classList.remove('d3');
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{const t=await open3(),g=await new t.Loader().parseAsync(await f.arrayBuffer(),'');spec=null;put('spec','null');show(t,g.scene)}catch(err){fail3(err)}
+ e.target.value='';
+};
+$('save').onclick=async()=>{
+ try{
+  const t=await open3();if(!model)return;
+  const old=view;look(t,'solid');
+  const data=await new t.Exporter().parseAsync(model,{binary:true});look(t,old);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=(spec?.name||'modell')+'.glb';a.click();
+ }catch(e){fail3(e)}
+};
 
 window.onerror=m=>{$('status').textContent='Fehler: '+m};
 window.onunhandledrejection=e=>{$('status').textContent='Fehler: '+(e.reason?.message||e.reason)};
@@ -196,7 +312,7 @@ async function ask(text,audio){
    text=(await api('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd})).text.trim();
    audio=null;if(!text)throw new Error('Ich habe nichts gehört.');
   }
-  const sys=SYS+'\nDein Gedächtnis über ihn: '+JSON.stringify(mem)+'\nSein Kalender: '+JSON.stringify(upcoming().slice(0,25))+'\nHeute ist '+iso(new Date())+'. Jetzt: '+new Date().toLocaleString('de-DE');
+  const sys=SYS+S3+'\nDein Gedächtnis über ihn: '+JSON.stringify(mem)+'\nSein Kalender: '+JSON.stringify(upcoming().slice(0,25))+'\nHeute ist '+iso(new Date())+'. Jetzt: '+new Date().toLocaleString('de-DE');
   const past=hist.slice(-8);
   let out;
   if(groq){
@@ -210,6 +326,7 @@ async function ask(text,audio){
   const a=JSON.parse(out),ok=/^(https:\/\/|(youtube|whatsapp|spotify|instagram|snapchat|maps|music|tg|shortcuts):\/\/|mailto:)/.test(a.url||''),said=text||a.heard||'(Sprachnachricht)';
   if(a.camera)await camera(a.camera);
   if(a.look){try{a.say=await see(said)}catch(e){a.say='Ich konnte nichts erkennen, Sir: '+e.message}}
+  if(a.d3){try{await do3(a.d3)}catch(e){a.say='Das 3D-Modell ist mir nicht gelungen, Sir: '+e.message}}
   add(said,true);add(a.say);
   if(typeof a.text==='boolean')showText(a.text);
   if(typeof a.field==='boolean')showField(a.field);
