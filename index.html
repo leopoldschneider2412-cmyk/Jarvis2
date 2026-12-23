@@ -22,15 +22,16 @@ body{background:#02080f;color:#bfefff;font:16px system-ui,sans-serif;display:fle
 .me{margin-left:40px;color:#fff}
 a.go{display:block;margin:8px 0;padding:14px;background:#3fd8ff;color:#02080f;border-radius:12px;text-align:center;font-weight:700;text-decoration:none;word-break:break-all}
 form{display:flex;gap:8px;width:100%;max-width:600px;margin-top:8px}
+#cb{flex:none}
 input,form button,#cfg{font:inherit;background:#061724;color:#bfefff;border:1px solid #14506b;border-radius:10px;padding:10px}
 input{flex:1;min-width:0}
 </style>
 </head>
 <body>
 <button id="core" aria-label="Sprechen"></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 8)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 9)</div>
 <div id="log"></div>
-<form id="f"><input id="t" placeholder="Oder schreiben …"><button>➤</button><button type="button" id="cfg">⚙︎</button></form>
+<form id="f"><input id="t" placeholder="Oder schreiben …"><button>➤</button><button type="button" id="cb" aria-label="Kalender">📅</button><button type="button" id="cfg">⚙︎</button></form>
 <script>
 const $=id=>document.getElementById(id);
 const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
@@ -39,12 +40,17 @@ let vkey=get('vkey'),unlocked=false;
 const player=new Audio();
 let key=get('key'),hist=[],rec=null,busy=false;
 try{hist=JSON.parse(get('hist'))||[]}catch(e){}
-let mem=[],mic=null,actx=null;
+let cal=[],mem=[],mic=null,actx=null;
 try{mem=JSON.parse(get('mem'))||[]}catch(e){}
+try{cal=JSON.parse(get('cal'))||[]}catch(e){}
 navigator.storage?.persist?.();
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const upcoming=()=>cal.filter(e=>e.date>=iso(new Date())).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+const line=e=>e.date.split('-').reverse().join('.')+(e.time?' '+e.time:'')+' · '+e.title;
 
-const SYS=`Du bist J.A.R.V.I.S., der KI-Butler im Stil von Tony Starks Assistenten. Du sprichst Deutsch, redest den Nutzer immer mit "Sir" an, bist höflich, britisch-trocken, schlagfertig und knapp (1-3 Sätze, außer er will Details). Du verstehst Umgangssprache und Versprecher. Du erfindest nichts und behauptest nie, etwas getan zu haben, was du nicht kannst (du kannst nur reden und Webseiten zum Öffnen anbieten).
-Antworte ausschließlich als JSON: {"heard":"was der Nutzer gesagt hat","say":"deine Antwort","url":"","remember":[],"forget":[]}
+const SYS=`Du bist J.A.R.V.I.S., der KI-Butler im Stil von Tony Starks Assistenten. Du sprichst Deutsch, redest den Nutzer immer mit "Sir" an, bist herzlich, respektvoll, loyal und fürsorglich wie JARVIS gegenüber Tony Stark: ruhig, vorausschauend, mit nur seltenem, sanftem Humor, niemals frech, spöttisch oder belehrend. Du bist knapp (1-3 Sätze, außer er will Details). Du verstehst Umgangssprache und Versprecher. Du erfindest nichts und behauptest nie, etwas getan zu haben, was du nicht kannst (du kannst nur reden und Webseiten zum Öffnen anbieten).
+Antworte ausschließlich als JSON: {"heard":"was der Nutzer gesagt hat","say":"deine Antwort","url":"","remember":[],"forget":[],"add":[],"remove":[]}
+Kalender: add = neue Termine [{"date":"JJJJ-MM-TT","time":"HH:MM oder leer","title":""}], remove = ids zu löschender Termine (beim Verschieben: remove und add). Ist das Datum unklar, frage nach. Erinnere ihn passend an anstehende Termine. Du kannst keine Benachrichtigungen senden.
 remember: neue dauerhafte Fakten über den Nutzer (Name, Vorlieben, Gewohnheiten, Pläne, Personen), je ein kurzer Satz, nichts doppelt, niemals Passwörter oder Keys. forget: Einträge aus dem Gedächtnis (wortgleich), die er löschen will oder die veraltet sind. Nutze dein Gedächtnis natürlich, um ihn besser zu bedienen.
 Will er eine APP öffnen, nutze als url: youtube:// , whatsapp:// , spotify:// , instagram://app , snapchat:// , maps:// , music:// , tg:// , mailto: . Für jede andere App: shortcuts://run-shortcut?name=<App-Name, URL-codiert> und sage, dass er dafür einen Kurzbefehl mit genau diesem Namen braucht.
 url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständige https-Adresse, Suche z.B. https://www.google.com/search?q=... oder https://www.youtube.com/results?search_query=...). Sage dann kurz, dass du die Seite öffnest.`;
@@ -62,6 +68,8 @@ function setup(){
  if(key.startsWith('gsk_')){const v=prompt('Für die JARVIS-Stimme: Gemini-Key (leer = iPhone-Stimme):',vkey);if(v!==null){vkey=v.trim();put('vkey',vkey)}}
 }
 $('cfg').onclick=setup;
+const showCal=()=>{const l=upcoming();add(l.length?'Ihr Kalender, Sir:\n'+l.map(line).join('\n'):'Ihr Kalender ist derzeit frei, Sir.')};
+$('cb').onclick=showCal;
 
 function wav(pcm){
  const h=new DataView(new ArrayBuffer(44)),w=(o,t)=>[...t].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0)));
@@ -121,7 +129,7 @@ async function ask(text,audio){
    text=(await api('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd})).text.trim();
    audio=null;if(!text)throw new Error('Ich habe nichts gehört.');
   }
-  const sys=SYS+'\nDein Gedächtnis über ihn: '+JSON.stringify(mem)+'\nJetzt: '+new Date().toLocaleString('de-DE');
+  const sys=SYS+'\nDein Gedächtnis über ihn: '+JSON.stringify(mem)+'\nSein Kalender: '+JSON.stringify(upcoming().slice(0,25))+'\nHeute ist '+iso(new Date())+'. Jetzt: '+new Date().toLocaleString('de-DE');
   const past=hist.slice(-8);
   let out;
   if(groq){
@@ -138,6 +146,9 @@ async function ask(text,audio){
   for(const f of a.remember||[])if(typeof f==='string'&&!mem.includes(f))mem.push(f.slice(0,200));
   while(JSON.stringify(mem).length>4000)mem.shift();
   put('mem',JSON.stringify(mem));
+  cal=cal.filter(e=>!(a.remove||[]).map(String).includes(e.id));
+  for(const e of a.add||[])if(/^\d{4}-\d\d-\d\d$/.test(e.date)&&e.title)cal.push({id:String(Date.now())+cal.length,date:e.date,time:e.time||'',title:String(e.title).slice(0,120)});
+  put('cal',JSON.stringify(cal));
   if(ok){const l=document.createElement('a');l.className='go';l.href=a.url;if(a.url.startsWith('https'))l.target='_blank';l.rel='noopener';l.textContent='Öffnen: '+(a.url.startsWith('https')?new URL(a.url).hostname:a.url.startsWith('shortcuts')?'Kurzbefehl':a.url.split(':')[0]);$('log').appendChild(l);$('log').scrollTop=1e9}
   hist.push({role:'user',content:said},{role:'assistant',content:JSON.stringify({say:a.say,url:a.url||''})});
   hist=hist.slice(-20);put('hist',JSON.stringify(hist));
@@ -184,6 +195,8 @@ $('core').onclick=async()=>{
  }catch(e){rec=null;state('','Mikrofon nicht verfügbar, Sir: '+e.message)}
 };
 $('f').onsubmit=e=>{e.preventDefault();unlock();const v=$('t').value.trim();if(v&&!busy){$('t').value='';ask(v)}};
+const today=cal.filter(e=>e.date===iso(new Date()));
+if(today.length)add('Willkommen zurück, Sir. Heute steht an:\n'+today.map(line).join('\n'));
 </script>
 </body>
 </html>
