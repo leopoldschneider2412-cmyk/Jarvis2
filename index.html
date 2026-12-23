@@ -28,7 +28,7 @@ input{flex:1;min-width:0}
 </head>
 <body>
 <button id="core" aria-label="Sprechen"></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 6)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 8)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"><button>➤</button><button type="button" id="cfg">⚙︎</button></form>
 <script>
@@ -39,9 +39,13 @@ let vkey=get('vkey'),unlocked=false;
 const player=new Audio();
 let key=get('key'),hist=[],rec=null,busy=false;
 try{hist=JSON.parse(get('hist'))||[]}catch(e){}
+let mem=[],mic=null,actx=null;
+try{mem=JSON.parse(get('mem'))||[]}catch(e){}
+navigator.storage?.persist?.();
 
 const SYS=`Du bist J.A.R.V.I.S., der KI-Butler im Stil von Tony Starks Assistenten. Du sprichst Deutsch, redest den Nutzer immer mit "Sir" an, bist höflich, britisch-trocken, schlagfertig und knapp (1-3 Sätze, außer er will Details). Du verstehst Umgangssprache und Versprecher. Du erfindest nichts und behauptest nie, etwas getan zu haben, was du nicht kannst (du kannst nur reden und Webseiten zum Öffnen anbieten).
-Antworte ausschließlich als JSON: {"heard":"was der Nutzer gesagt hat","say":"deine Antwort","url":""}
+Antworte ausschließlich als JSON: {"heard":"was der Nutzer gesagt hat","say":"deine Antwort","url":"","remember":[],"forget":[]}
+remember: neue dauerhafte Fakten über den Nutzer (Name, Vorlieben, Gewohnheiten, Pläne, Personen), je ein kurzer Satz, nichts doppelt, niemals Passwörter oder Keys. forget: Einträge aus dem Gedächtnis (wortgleich), die er löschen will oder die veraltet sind. Nutze dein Gedächtnis natürlich, um ihn besser zu bedienen.
 Will er eine APP öffnen, nutze als url: youtube:// , whatsapp:// , spotify:// , instagram://app , snapchat:// , maps:// , music:// , tg:// , mailto: . Für jede andere App: shortcuts://run-shortcut?name=<App-Name, URL-codiert> und sage, dass er dafür einen Kurzbefehl mit genau diesem Namen braucht.
 url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständige https-Adresse, Suche z.B. https://www.google.com/search?q=... oder https://www.youtube.com/results?search_query=...). Sage dann kurz, dass du die Seite öffnest.`;
 
@@ -69,26 +73,37 @@ function unlock(){
  player.src=URL.createObjectURL(wav(new Uint8Array(480)));player.play().catch(()=>{unlocked=false});
  window.speechSynthesis?.speak(new SpeechSynthesisUtterance(' '));
 }
-function hush(){player.pause();window.speechSynthesis?.cancel()}
+function hush(){turn++;player.pause();window.speechSynthesis?.cancel()}
 function local(t){return new Promise(done=>{
  if(!window.speechSynthesis)return done();
  speechSynthesis.cancel();
  const u=new SpeechSynthesisUtterance(t),v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de'));
- u.voice=v.find(v=>/Markus|Yannick|Martin|Viktor/.test(v.name))||v[0]||null;u.lang='de-DE';u.pitch=.8;
+ u.voice=v.find(v=>/Markus|Yannick|Martin|Viktor/.test(v.name))||v[0]||null;u.lang='de-DE';u.pitch=.8;u.rate=.9;
  u.onend=u.onerror=done;setTimeout(done,2000+t.length*90);speechSynthesis.speak(u);
 })}
+async function voice(t,k){
+  const j=await api('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent',{method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:t,speechMetadata:{style:'calm, refined British AI butler, deep, precise, dry wit, speaking German at a slow, relaxed pace'}}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}}})});
+  const d=j.candidates[0].content.parts[0].inlineData,bytes=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));
+  return String.fromCharCode(...bytes.slice(0,4))==='RIFF'?new Blob([bytes],{type:'audio/wav'}):wav(bytes);
+}
+let turn=0;
 async function speak(t){
- hush();
+ hush();const me=++turn;
  const k=key.startsWith('gsk_')?vkey:key;
  if(!k)return local(t);
- try{
-  const j=await api('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent',{method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:t,speechMetadata:{style:'calm, refined British AI butler, deep, precise, dry wit, speaking German'}}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}}})});
-  const d=j.candidates[0].content.parts[0].inlineData,bytes=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));
-  URL.revokeObjectURL(player.src);
-  player.src=URL.createObjectURL(String.fromCharCode(...bytes.slice(0,4))==='RIFF'?new Blob([bytes],{type:'audio/wav'}):wav(bytes));
-  await player.play();
-  await new Promise(done=>{player.onended=player.onpause=done;setTimeout(done,3000+t.length*120)});
- }catch(e){$('status').textContent='Stimme nicht verfügbar: '+e.message;await local(t)}
+ const m=t.match(/^([\s\S]{15,}?[.!?])\s+([\s\S]{25,})$/),parts=m?[m[1],m[2]]:[t];
+ const jobs=parts.map(p=>voice(p,k).catch(e=>e));
+ for(let i=0;i<parts.length;i++){
+  const blob=await jobs[i];
+  if(me!==turn)return;
+  try{
+   if(blob instanceof Error)throw blob;
+   URL.revokeObjectURL(player.src);player.src=URL.createObjectURL(blob);
+   player.playbackRate=.9;player.preservesPitch=true;
+   await player.play();
+   await new Promise(done=>{player.onended=player.onpause=done;setTimeout(done,3000+parts[i].length*120)});
+  }catch(e){$('status').textContent='Stimme nicht verfügbar: '+e.message;await local(parts.slice(i).join(' '));return}
+ }
 }
 
 async function api(url,opt){const c=new AbortController(),timer=setTimeout(()=>c.abort(),25000);let r;try{r=await fetch(url,{...opt,signal:c.signal})}catch(e){throw new Error(c.signal.aborted?'Zeitüberschreitung, bitte noch einmal.':e.message)}finally{clearTimeout(timer)}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status+' '+(j.error?.message||''));return j}
@@ -106,11 +121,11 @@ async function ask(text,audio){
    text=(await api('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd})).text.trim();
    audio=null;if(!text)throw new Error('Ich habe nichts gehört.');
   }
-  const sys=SYS+'\nJetzt: '+new Date().toLocaleString('de-DE');
-  const past=hist.slice(-12);
+  const sys=SYS+'\nDein Gedächtnis über ihn: '+JSON.stringify(mem)+'\nJetzt: '+new Date().toLocaleString('de-DE');
+  const past=hist.slice(-8);
   let out;
   if(groq){
-   const j=await api('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-120b',response_format:{type:'json_object'},messages:[{role:'system',content:sys},...past,{role:'user',content:text}]})});
+   const j=await api('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-120b',reasoning_effort:'low',response_format:{type:'json_object'},messages:[{role:'system',content:sys},...past,{role:'user',content:text}]})});
    out=j.choices[0].message.content;
   }else{
    const part=audio?{inline_data:{mime_type:audio.type.split(';')[0],data:await b64(audio)}}:{text};
@@ -119,6 +134,10 @@ async function ask(text,audio){
   }
   const a=JSON.parse(out),ok=/^(https:\/\/|(youtube|whatsapp|spotify|instagram|snapchat|maps|music|tg|shortcuts):\/\/|mailto:)/.test(a.url||''),said=text||a.heard||'(Sprachnachricht)';
   add(said,true);add(a.say);
+  mem=mem.filter(m=>!(a.forget||[]).includes(m));
+  for(const f of a.remember||[])if(typeof f==='string'&&!mem.includes(f))mem.push(f.slice(0,200));
+  while(JSON.stringify(mem).length>4000)mem.shift();
+  put('mem',JSON.stringify(mem));
   if(ok){const l=document.createElement('a');l.className='go';l.href=a.url;if(a.url.startsWith('https'))l.target='_blank';l.rel='noopener';l.textContent='Öffnen: '+(a.url.startsWith('https')?new URL(a.url).hostname:a.url.startsWith('shortcuts')?'Kurzbefehl':a.url.split(':')[0]);$('log').appendChild(l);$('log').scrollTop=1e9}
   hist.push({role:'user',content:said},{role:'assistant',content:JSON.stringify({say:a.say,url:a.url||''})});
   hist=hist.slice(-20);put('hist',JSON.stringify(hist));
@@ -129,7 +148,7 @@ async function ask(text,audio){
 }
 async function gemini(opt){
  let err;
- for(const m of['gemini-flash-latest','gemini-flash-lite-latest','gemini-3.8-flash','gemini-flash-latest']){
+ for(const m of['gemini-flash-lite-latest','gemini-flash-latest','gemini-3.8-flash']){
   try{return await api('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',opt)}
   catch(e){err=e;if(!/^(404|429|500|503)|Zeit/.test(e.message))throw e;$('status').textContent='Überlastet, ich versuche eine andere Leitung, Sir …';await new Promise(r=>setTimeout(r,1500))}
  }
@@ -137,6 +156,17 @@ async function gemini(opt){
 }
 const b64=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(b)});
 
+function watch(r){
+ const src=actx.createMediaStreamSource(mic),an=actx.createAnalyser(),d=new Uint8Array(an.fftSize);src.connect(an);
+ const start=Date.now();let floor=.01,spoke=0,last=start;
+ const id=setInterval(()=>{
+  if(rec!==r){clearInterval(id);src.disconnect();return}
+  an.getByteTimeDomainData(d);
+  const v=Math.sqrt(d.reduce((n,x)=>n+((x-128)/128)**2,0)/d.length),now=Date.now();
+  if(v>Math.max(.025,floor*3)){spoke++;last=now}else floor=floor*.9+Math.min(v,.03)*.1;
+  if((spoke>2&&now-last>1300)||now-start>30000)r.stop();
+ },100);
+}
 $('core').onclick=async()=>{
  unlock();
  if(rec){rec.stop();return}
@@ -144,11 +174,13 @@ $('core').onclick=async()=>{
  if(!key){setup();return}
  try{
   hush();
-  const s=await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:true,echoCancellation:true,autoGainControl:true}});
-  const parts=[];rec=new MediaRecorder(s);
-  rec.ondataavailable=e=>parts.push(e.data);
-  rec.onstop=()=>{s.getTracks().forEach(t=>t.stop());const type=rec.mimeType;rec=null;const blob=new Blob(parts,{type});if(blob.size<1000)return state('','Keine Aufnahme erhalten, Sir. App bitte ganz schließen und neu öffnen.');ask('',blob)};
-  rec.start();state('hear','Ich höre, Sir. Nochmal tippen zum Senden.');
+  actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
+  if(!mic||mic.getAudioTracks()[0].readyState!=='live')mic=await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:true,echoCancellation:true,autoGainControl:true}});
+  mic.getAudioTracks()[0].enabled=true;
+  const parts=[],r=new MediaRecorder(mic);rec=r;
+  r.ondataavailable=e=>parts.push(e.data);
+  r.onstop=()=>{mic.getAudioTracks()[0].enabled=false;const type=r.mimeType;rec=null;const blob=new Blob(parts,{type});if(blob.size<1000){mic.getTracks().forEach(t=>t.stop());mic=null;return state('','Keine Aufnahme erhalten, Sir. Bitte nochmal tippen.')}ask('',blob)};
+  r.start();state('hear','Ich höre, Sir.');watch(r);
  }catch(e){rec=null;state('','Mikrofon nicht verfügbar, Sir: '+e.message)}
 };
 $('f').onsubmit=e=>{e.preventDefault();unlock();const v=$('t').value.trim();if(v&&!busy){$('t').value='';ask(v)}};
