@@ -58,7 +58,7 @@ html,body{overflow:hidden;width:100%}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 17)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 18)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -206,8 +206,10 @@ async function ask(text,audio){
   hist.push({role:'user',content:said},{role:'assistant',content:JSON.stringify({say:a.say,url:a.url||''})});
   hist=hist.slice(-20);put('hist',JSON.stringify(hist));
   state('','Zu Ihren Diensten, Sir.');
+  const web=ok&&a.url.startsWith('https');
+  if(ok&&!web)location.href=a.url;
   talking++;
-  speak(a.say).finally(()=>talking--).then(()=>{if(ok)location.href=a.url});
+  speak(a.say).catch(()=>{}).then(()=>{talking--;if(web)location.href=a.url});
  }catch(e){state('','Verzeihung, Sir: '+e.message)}
  busy=false;
 }
