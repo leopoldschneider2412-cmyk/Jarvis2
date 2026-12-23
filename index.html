@@ -16,7 +16,7 @@ body{background:#02080f;color:#bfefff;font:16px system-ui,sans-serif;display:fle
 .hear #core{animation-duration:2s;border-color:#ff6b6b;box-shadow:0 0 50px #ff6b6b}
 .busy #core{animation-duration:1s}
 @keyframes spin{to{transform:rotate(360deg)}}
-#status{margin:10px;color:#3fd8ff;font-size:13px;text-align:center}
+#status{margin:10px;max-width:100%;overflow-wrap:anywhere;color:#3fd8ff;font-size:13px;text-align:center}
 #log{flex:1;width:100%;max-width:600px;overflow:auto}
 .m{margin:8px 0;padding:10px 12px;border:1px solid #14506b;border-radius:12px;white-space:pre-wrap}
 .me{margin-left:40px;color:#fff}
@@ -29,7 +29,7 @@ input{flex:1;min-width:0}
 </head>
 <body>
 <button id="core" aria-label="Sprechen"></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 9)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 10)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"><button>➤</button><button type="button" id="cb" aria-label="Kalender">📅</button><button type="button" id="cfg">⚙︎</button></form>
 <script>
@@ -89,17 +89,30 @@ function local(t){return new Promise(done=>{
  u.voice=v.find(v=>/Markus|Yannick|Martin|Viktor/.test(v.name))||v[0]||null;u.lang='de-DE';u.pitch=.8;u.rate=.9;
  u.onend=u.onerror=done;setTimeout(done,2000+t.length*90);speechSynthesis.speak(u);
 })}
-async function voice(t,k){
-  const j=await api('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent',{method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:t,speechMetadata:{style:'calm, refined British AI butler, deep, precise, dry wit, speaking German at a slow, relaxed pace'}}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}}})});
+async function voiceWith(model,t,k){
+  const j=await api('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[model.includes('3.8')?{text:t,speechMetadata:{style:'calm, refined British AI butler, deep, precise, dry wit, speaking German at a slow, relaxed pace'}}:{text:'Say calmly and slowly: '+t}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}}})});
   const d=j.candidates[0].content.parts[0].inlineData,bytes=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));
   return String.fromCharCode(...bytes.slice(0,4))==='RIFF'?new Blob([bytes],{type:'audio/wav'}):wav(bytes);
+}
+const TTS=['gemini-3.8-flash-lite-tts','gemini-3.8-flash-tts','gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts'];
+let empty={};try{empty=JSON.parse(get('empty'))||{}}catch(e){}
+async function voice(t,k){
+ for(const m of TTS){
+  if(empty[m]>Date.now())continue;
+  try{return await voiceWith(m,t,k)}
+  catch(e){
+   if(!/^(400|404|429|500|503)|Zeit/.test(e.message))throw e;
+   if(e.message.startsWith('429')){empty[m]=Date.now()+(/per day/i.test(e.message)?36e5*3:6e4);put('empty',JSON.stringify(empty))}
+  }
+ }
+ throw new Error('LIMIT');
 }
 let turn=0;
 async function speak(t){
  hush();const me=++turn;
  const k=key.startsWith('gsk_')?vkey:key;
  if(!k)return local(t);
- const m=t.match(/^([\s\S]{15,}?[.!?])\s+([\s\S]{25,})$/),parts=m?[m[1],m[2]]:[t];
+ const parts=[t];
  const jobs=parts.map(p=>voice(p,k).catch(e=>e));
  for(let i=0;i<parts.length;i++){
   const blob=await jobs[i];
@@ -110,7 +123,7 @@ async function speak(t){
    player.playbackRate=.9;player.preservesPitch=true;
    await player.play();
    await new Promise(done=>{player.onended=player.onpause=done;setTimeout(done,3000+parts[i].length*120)});
-  }catch(e){$('status').textContent='Stimme nicht verfügbar: '+e.message;await local(parts.slice(i).join(' '));return}
+  }catch(e){$('status').textContent=e.message==='LIMIT'?'Googles Stimmen-Limit ist erreicht, Sir. Ich nutze vorerst die iPhone-Stimme.':'Stimme gerade nicht verfügbar, Sir.';await local(parts.slice(i).join(' '));return}
  }
 }
 
