@@ -51,10 +51,14 @@ html,body{overflow:hidden;width:100%}
 #v{display:none;position:fixed;right:10px;top:calc(env(safe-area-inset-top) + 52px);width:110px;border:1px solid #5fe3ff;z-index:5}
 #v.on{display:block}#v.front{transform:scaleX(-1)}
 header #camb{background:none;border:0;color:inherit;font:inherit}
+#cur{display:none;position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px;border:2px solid #5fe3ff;border-radius:50%;box-shadow:0 0 12px #3fd8ff;pointer-events:none;z-index:9}
+#cur.pinch{background:#ffb347aa;border-color:#ffb347}
+.aim{outline:2px solid #ffb347}
 </style>
 </head>
 <body>
 <header><b>J.A.R.V.I.S.</b><span><span id="clock"></span> <button type="button" id="camb" aria-label="Kamera">◉</button> <button type="button" id="cfg" aria-label="Einstellungen">⚙︎</button></span></header>
+<div id="cur"></div>
 <video id="v" playsinline muted autoplay></video>
 <button id="core" aria-label="Sprechen"><svg viewBox="-100 -100 200 200" fill="none" stroke="#5fe3ff">
 <g class="a"><circle r="96" stroke-width="2" stroke-dasharray="110 25 40 25"/><circle r="89" stroke-width="5" stroke-dasharray="2 7" opacity=".6"/></g>
@@ -62,7 +66,7 @@ header #camb{background:none;border:0;color:inherit;font:inherit}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 20)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 21)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -310,10 +314,10 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(rec){re
 $('f').onsubmit=e=>{e.preventDefault();unlock();const v=$('t').value.trim();if(v&&!busy){$('t').value='';ask(v)}};
 setInterval(()=>$('clock').textContent=new Date().toLocaleTimeString('de-DE'),1000);
 $('status').textContent+=key?(key.startsWith('gsk_')?' · Erkennung: Groq':' · Erkennung: Gemini'):' · Kein Key';
-let cam=null,hands=null,face='front',last='',since=0,done=false;
+let cam=null,hands=null,face='front',last='',since=0,done=false,px=0,py=0,pinched=false,aim=null;
 async function camera(mode){
  cam?.getTracks().forEach(t=>t.stop());cam=null;$('v').className='';
- if(mode==='off')return;
+ if(mode==='off'){point(null);return}
  face=mode==='back'?'back':'front';
  try{
   cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:face==='back'?'environment':'user',width:640}});
@@ -334,19 +338,30 @@ async function see(question){
  const j=await gemini({method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:'Du bist J.A.R.V.I.S. Antworte auf Deutsch, höflich, mit "Sir", in 1-3 Sätzen auf: '+question},{inline_data:{mime_type:'image/jpeg',data:c.toDataURL('image/jpeg',.7).split(',')[1]}}]}]})});
  return j.candidates[0].content.parts.map(p=>p.text||'').join('').trim();
 }
+function point(h,name){
+ const c=$('cur');aim?.classList.remove('aim');aim=null;
+ if(!h){c.style.display='none';pinched=false;return false}
+ const map=v=>Math.max(0,Math.min(1,(v-.15)/.7)),x=map(face==='front'?1-h[8].x:h[8].x)*innerWidth,y=map(h[8].y)*innerHeight;
+ const d=(a,b)=>Math.hypot(h[a].x-h[b].x,h[a].y-h[b].y),ratio=d(4,8)/(d(0,9)||1);
+ const pinch=name!=='Closed_Fist'&&ratio<(pinched?.45:.3);
+ if(!pinch){px=px+(x-px)*.45;py=py+(y-py)*.45}
+ c.style.display='block';c.style.transform=`translate(${px}px,${py}px)`;c.className=pinch?'pinch':'';
+ aim=document.elementFromPoint(px,py)?.closest('button,a,input')||null;aim?.classList.add('aim');
+ if(pinch&&!pinched&&aim){if(aim.tagName==='A')location.href=aim.href;else if(aim.tagName==='INPUT')aim.focus();else aim.click()}
+ pinched=pinch;return pinch;
+}
 const signs={
  Open_Palm:()=>{hush();if(rec){rec.drop=true;rec.stop()}state('','Zu Befehl, Sir.')},
  Thumb_Up:()=>{if(!rec&&!busy&&!pending)$('core').onclick();else if(rec)rec.passive=false},
  Victory:async()=>{if(busy||pending)return;try{const t=await see('Was siehst du?');add(t);speak(t)}catch(e){state('','Verzeihung, Sir: '+e.message)}},
- Pointing_Up:()=>showText(!document.documentElement.classList.contains('text')),
  Closed_Fist:()=>camera('off')
 };
 setInterval(()=>{
  if(!cam||!hands||document.hidden||!$('v').videoWidth)return;
- const g=hands.recognizeForVideo($('v'),performance.now()).gestures[0]?.[0],n=g&&g.score>.6?g.categoryName:'';
+ const res=hands.recognizeForVideo($('v'),performance.now()),g=res.gestures[0]?.[0],busyHand=point(res.landmarks[0],g?.categoryName),n=busyHand?'':g&&g.score>.6?g.categoryName:'';
  if(n!==last){last=n;since=Date.now();done=false}
  else if(!done&&signs[n]&&Date.now()-since>700){done=true;signs[n]()}
-},200);
+},80);
 $('camb').onclick=()=>{unlock();camera(cam?'off':'front')};
 </script>
 </body>
