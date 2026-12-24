@@ -85,7 +85,7 @@ html.d3 #log{flex:0 1 auto;max-height:18vh;margin-bottom:0}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 29)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 30)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -569,9 +569,9 @@ function framed(url){
  if(u.protocol!=='https:')return '';
  const h=u.hostname.replace(/^(www|m)\./,'');
  if(h==='youtu.be')return 'https://www.youtube.com/embed/'+u.pathname.slice(1);
- if(h==='youtube.com')return u.pathname==='/watch'&&u.searchParams.get('v')?'https://www.youtube.com/embed/'+u.searchParams.get('v'):u.pathname.startsWith('/embed/')?url:'';
- if(h==='google.com'||h==='google.de'){if(u.pathname!=='/search')return '';u.searchParams.set('igu','1');return u.href}
- if(/(^|\.)(instagram|facebook|tiktok|x|twitter|github|amazon|netflix|whatsapp|spotify|apple)\.(com|de)$/.test(h))return '';
+ if(h==='youtube.com')return u.pathname==='/watch'&&u.searchParams.get('v')?'https://www.youtube.com/embed/'+u.searchParams.get('v'):u.pathname.startsWith('/embed/')?url:'blocked';
+ if(h==='google.com'||h==='google.de'){if(u.pathname!=='/search')return 'blocked';u.searchParams.set('igu','1');return u.href}
+ if(/(^|\.)(instagram|facebook|tiktok|x|twitter|github|amazon|netflix|whatsapp|spotify|apple)\.(com|de)$/.test(h))return 'blocked';
  return url;
 }
 function moveWin(x,y){
@@ -579,10 +579,12 @@ function moveWin(x,y){
  w.style.transform=`translate(${wx}px,${wy}px)`;
 }
 function openWin(src,original){
- $('wf').src=src;$('wext').href=original;$('win').className='on';
+ const f=$('wf');
+ if(src==='blocked'){f.removeAttribute('src');f.srcdoc='<body style="background:#041520;color:#bfefff;font:17px system-ui;text-align:center;padding:30px">Diese Seite erlaubt leider keine Anzeige in einem Fenster, Sir.<br><br>Wenn Sie sie trotzdem sehen möchten, tippen Sie oben auf ↗.</body>'}
+ else{f.removeAttribute('srcdoc');f.src=src}$('wext').href=original;$('win').className='on';
  moveWin((innerWidth-$('win').offsetWidth)/2,innerHeight*.14);
 }
-function closeWin(){$('win').className='';$('wf').src='about:blank';wdrag=null}
+function closeWin(){$('win').className='';$('wf').removeAttribute('srcdoc');$('wf').src='about:blank';wdrag=null}
 $('wx').onclick=closeWin;
 let touch=null;
 $('wh').onpointerdown=e=>{if(e.target.closest('a,button'))return;touch={x:e.clientX-wx,y:e.clientY-wy};$('wh').setPointerCapture(e.pointerId)};
