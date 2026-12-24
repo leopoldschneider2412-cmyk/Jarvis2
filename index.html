@@ -85,7 +85,7 @@ html.d3 #log{flex:0 1 auto;max-height:18vh;margin-bottom:0}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 31)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 32)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -111,7 +111,7 @@ camera: "front" oder "back", wenn er die Kamera einschalten oder wechseln will, 
 field: true, wenn er das Textfeld bzw. Eingabefeld sehen oder schreiben will; false, wenn er es ausblenden will; sonst null.
 heard ist immer die wörtliche Mitschrift auf Deutsch in lateinischer Schrift, niemals übersetzt. say ist immer Deutsch.
 text: true, wenn er den Text sehen oder etwas schriftlich/als Liste haben will; false, wenn er den Text ausblenden will; sonst null.
-Kalender: add = neue Termine [{"date":"JJJJ-MM-TT","time":"HH:MM oder leer","title":""}], remove = ids zu löschender Termine (beim Verschieben: remove und add). Ist das Datum unklar, frage nach. Erinnere ihn passend an anstehende Termine. Du kannst keine Benachrichtigungen senden.
+Kalender: add = neue Termine [{"date":"JJJJ-MM-TT","time":"HH:MM oder leer","title":""}], remove = ids zu löschender Termine (beim Verschieben: remove und add). Ist das Datum unklar, frage nach. Erinnere ihn passend an anstehende Termine. Erinnerungen: Will er zu einer Zeit erinnert werden, ergänze im JSON "remind":{"at":"TT.MM.JJJJ HH:MM","text":"woran"}, sonst null. Rechne Angaben wie "in 10 Minuten" oder "morgen um 8" von der aktuellen Zeit aus. Fehlt die Uhrzeit, frage nach. Die Erinnerung kommt dann aufs iPhone.
 remember: neue dauerhafte Fakten über den Nutzer (Name, Vorlieben, Gewohnheiten, Pläne, Personen), je ein kurzer Satz, nichts doppelt, niemals Passwörter oder Keys. forget: Einträge aus dem Gedächtnis (wortgleich), die er löschen will oder die veraltet sind. Nutze dein Gedächtnis natürlich, um ihn besser zu bedienen.
 Will er eine APP öffnen, nutze als url: youtube:// , whatsapp:// , spotify:// , instagram://app , snapchat:// , maps:// , music:// , tg:// , mailto: . Für jede andere App: shortcuts://run-shortcut?name=<App-Name, URL-codiert> und sage, dass er dafür einen Kurzbefehl mit genau diesem Namen braucht.
 url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständige https-Adresse, Suche z.B. https://www.google.com/search?q=... oder https://www.youtube.com/results?search_query=...). Sage dann kurz, dass du die Seite öffnest. Seiten erscheinen in einem Fenster in der App: für Wissen nimm https://de.m.wikipedia.org/wiki/..., für Wetter https://www.wetter.com. url "close", wenn er das Fenster schließen will.`;
@@ -369,6 +369,7 @@ async function ask(text,audio){
   put('cal',JSON.stringify(cal));
   if(a.forgetcall)forgetNumber(a.forgetcall);
   if(a.call)call(a.call);
+  if(a.remind)remind(a.remind);
   if(a.url==='close')closeWin();
   const frame=ok&&framed(a.url);
   if(frame)openWin(frame,a.url);
@@ -567,6 +568,12 @@ function call(name){
  }
  const l=document.createElement('a');l.className='go';l.href='tel:'+n;l.textContent='Anrufen: '+who;$('log').appendChild(l);$('log').scrollTop=1e9;
  location.href=l.href;
+}
+function remind(r){
+ if(!/^\d\d\.\d\d\.\d{4} \d\d:\d\d$/.test(r.at||'')||!r.text)return;
+ const l=document.createElement('a');l.className='go';l.textContent='Erinnerung anlegen: '+r.at;
+ l.href='shortcuts://run-shortcut?name='+encodeURIComponent('Jarvis Erinnerung')+'&input=text&text='+encodeURIComponent(r.at+'|'+String(r.text).replace(/\|/g,' '));
+ $('log').appendChild(l);$('log').scrollTop=1e9;location.href=l.href;
 }
 function framed(url){
  let u;try{u=new URL(url)}catch(e){return ''}
