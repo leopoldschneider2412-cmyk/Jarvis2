@@ -85,7 +85,7 @@ html.d3 #log{flex:0 1 auto;max-height:18vh;margin-bottom:0}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 27)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 28)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -197,7 +197,7 @@ y zeigt nach oben, p ist die Mitte des Teils, r in Grad. d: box [Breite,Höhe,Ti
  const gk=key.startsWith('gsk_')?vkey:key;
  if(pic&&!gk)throw new Error('Zum Ansehen von Bildern brauche ich einen Gemini-Key im zweiten Feld.');
  if(!pic&&key.startsWith('gsk_')){
-  const j=await groq({response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:user}]});
+  const j=await groqChat({response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:user}]});
   out=j.choices[0].message.content;
  }else{
   const j=await gemini({method:'POST',headers:{'x-goog-api-key':gk,'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:sys}]},generationConfig:{responseMimeType:'application/json'},contents:[{role:'user',parts:pic?[{text:user+'\nBilde das Objekt auf dem Foto in Form, Proportionen und Farben möglichst genau nach.'},{inline_data:{mime_type:pic.blob.type||'image/jpeg',data:await b64(pic.blob)}}]:[{text:user}]}]})},true);
@@ -340,7 +340,7 @@ async function ask(text,audio){
   const past=hist.slice(-8);
   let out;
   if(groq){
-   const j=await groq({response_format:{type:'json_object'},messages:[{role:'system',content:sys},...past,{role:'user',content:text}]});
+   const j=await groqChat({response_format:{type:'json_object'},messages:[{role:'system',content:sys},...past,{role:'user',content:text}]});
    out=j.choices[0].message.content;
   }else{
    const part=audio?{inline_data:{mime_type:audio.type.split(';')[0],data:await b64(audio)}}:{text};
@@ -377,7 +377,7 @@ async function ask(text,audio){
  }catch(e){state('','Verzeihung, Sir: '+e.message)}
  busy=false;
 }
-async function groq(body){
+async function groqChat(body){
  let err;
  for(const model of['openai/gpt-oss-120b','openai/gpt-oss-20b','llama-3.3-70b-versatile','llama-3.1-8b-instant']){
   try{return await api('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({...body,model,...(model.includes('gpt-oss')?{reasoning_effort:'low'}:{})})})}
