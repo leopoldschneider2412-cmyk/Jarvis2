@@ -85,7 +85,7 @@ html.d3 #log{flex:0 1 auto;max-height:18vh;margin-bottom:0}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 25)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 27)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -117,6 +117,7 @@ Will er eine APP öffnen, nutze als url: youtube:// , whatsapp:// , spotify:// ,
 url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständige https-Adresse, Suche z.B. https://www.google.com/search?q=... oder https://www.youtube.com/results?search_query=...). Sage dann kurz, dass du die Seite öffnest. Seiten erscheinen in einem Fenster in der App: für Wissen nimm https://de.m.wikipedia.org/wiki/..., für Wetter https://www.wetter.com. url "close", wenn er das Fenster schließen will.`;
 
 const S3=`
+Anrufen: Du KANNST Freunde anrufen. Ergänze im JSON "call": Name der Person, die er jetzt anrufen will, sonst "", und "forgetcall": Name, dessen Nummer er löschen oder ändern will, sonst "". Die Nummern verwaltet die App, frage nie selbst danach.
 Du hast außerdem einen 3D-Modus und KANNST dort Modelle bauen und ändern. Ergänze im JSON das Feld "d3": null oder {"mode":true|false|null,"build":"","foto":"","view":"solid"|"holo"|"inside"|null}.
 mode true: er will in den 3D-Modus ("3D Modus", "3D an"); false: er will ihn verlassen. build: nur wenn er etwas in 3D erstellen oder am aktuellen Modell ändern will: genaue Beschreibung auf Deutsch, sonst "". view: Hologramm, Innenansicht oder normale Farben. foto: nur wenn er etwas nach einem Bild aus dem Internet modellieren will: ein kurzer Suchbegriff (Name des Objekts), sonst ""; setze dann auch build. Bei build sage nur kurz, dass du es konstruiert hast.`;
 let T=null,model=null,spec=null,view='solid';
@@ -196,7 +197,7 @@ y zeigt nach oben, p ist die Mitte des Teils, r in Grad. d: box [Breite,Höhe,Ti
  const gk=key.startsWith('gsk_')?vkey:key;
  if(pic&&!gk)throw new Error('Zum Ansehen von Bildern brauche ich einen Gemini-Key im zweiten Feld.');
  if(!pic&&key.startsWith('gsk_')){
-  const j=await api('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-120b',reasoning_effort:'low',response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:user}]})});
+  const j=await groq({response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:user}]});
   out=j.choices[0].message.content;
  }else{
   const j=await gemini({method:'POST',headers:{'x-goog-api-key':gk,'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:sys}]},generationConfig:{responseMimeType:'application/json'},contents:[{role:'user',parts:pic?[{text:user+'\nBilde das Objekt auf dem Foto in Form, Proportionen und Farben möglichst genau nach.'},{inline_data:{mime_type:pic.blob.type||'image/jpeg',data:await b64(pic.blob)}}]:[{text:user}]}]})},true);
@@ -339,7 +340,7 @@ async function ask(text,audio){
   const past=hist.slice(-8);
   let out;
   if(groq){
-   const j=await api('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-120b',reasoning_effort:'low',response_format:{type:'json_object'},messages:[{role:'system',content:sys},...past,{role:'user',content:text}]})});
+   const j=await groq({response_format:{type:'json_object'},messages:[{role:'system',content:sys},...past,{role:'user',content:text}]});
    out=j.choices[0].message.content;
   }else{
    const part=audio?{inline_data:{mime_type:audio.type.split(';')[0],data:await b64(audio)}}:{text};
@@ -360,6 +361,8 @@ async function ask(text,audio){
   cal=cal.filter(e=>!(a.remove||[]).map(String).includes(e.id));
   for(const e of a.add||[])if(/^\d{4}-\d\d-\d\d$/.test(e.date)&&e.title)cal.push({id:String(Date.now())+cal.length,date:e.date,time:e.time||'',title:String(e.title).slice(0,120)});
   put('cal',JSON.stringify(cal));
+  if(a.forgetcall)forgetNumber(a.forgetcall);
+  if(a.call)call(a.call);
   if(a.url==='close')closeWin();
   const frame=ok&&framed(a.url);
   if(frame)openWin(frame,a.url);
@@ -373,6 +376,19 @@ async function ask(text,audio){
   speak(a.say).catch(()=>{}).then(()=>{talking--;if(web)location.href=a.url});
  }catch(e){state('','Verzeihung, Sir: '+e.message)}
  busy=false;
+}
+async function groq(body){
+ let err;
+ for(const model of['openai/gpt-oss-120b','openai/gpt-oss-20b','llama-3.3-70b-versatile','llama-3.1-8b-instant']){
+  try{return await api('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({...body,model,...(model.includes('gpt-oss')?{reasoning_effort:'low'}:{})})})}
+  catch(e){err=e;if(!/^(400|404|413|429|500|502|503)|Zeit/.test(e.message))throw e}
+ }
+ if(vkey){
+  const [sys,...rest]=body.messages;
+  const j=await gemini({method:'POST',headers:{'x-goog-api-key':vkey,'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:sys.content}]},generationConfig:{responseMimeType:'application/json'},contents:rest.map(m=>({role:m.role==='user'?'user':'model',parts:[{text:m.content}]}))})});
+  return{choices:[{message:{content:j.candidates[0].content.parts.map(p=>p.text||'').join('')}}]};
+ }
+ throw new Error(err.message.startsWith('429')?'Das Gratis-Limit ist für den Moment erreicht. Bitte später noch einmal.':err.message);
 }
 async function gemini(opt,heard){
  let err;
@@ -533,6 +549,19 @@ setInterval(()=>{
  else if(!done&&signs[n]&&Date.now()-since>700){done=true;signs[n]()}
 },80);
 $('camb').onclick=()=>{unlock();camera(cam?'off':'front')};
+let book={};try{book=JSON.parse(get('book'))||{}}catch(e){}
+function forgetNumber(name){delete book[String(name).trim().toLowerCase()];put('book',JSON.stringify(book))}
+function call(name){
+ const who=String(name).trim(),id=who.toLowerCase();
+ let n=book[id];
+ if(!n){
+  n=(prompt('Telefonnummer von '+who+' (wird nur auf diesem Gerät gespeichert):')||'').replace(/[^\d+*#]/g,'');
+  if(n.length<3)return;
+  book[id]=n;put('book',JSON.stringify(book));
+ }
+ const l=document.createElement('a');l.className='go';l.href='tel:'+n;l.textContent='Anrufen: '+who;$('log').appendChild(l);$('log').scrollTop=1e9;
+ location.href=l.href;
+}
 function framed(url){
  let u;try{u=new URL(url)}catch(e){return ''}
  if(u.protocol!=='https:')return '';
