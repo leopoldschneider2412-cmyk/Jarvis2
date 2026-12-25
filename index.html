@@ -85,7 +85,7 @@ html.d3 #log{flex:0 1 auto;max-height:18vh;margin-bottom:0}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 32)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 35)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -118,6 +118,7 @@ url nur füllen, wenn er eine Seite öffnen oder etwas suchen will (vollständig
 
 const S3=`
 Anrufen: Du KANNST Freunde anrufen. Ergänze im JSON "call": Name der Person, die er jetzt anrufen will, sonst "", und "forgetcall": Name, dessen Nummer er löschen oder ändern will, sonst "". Die Nummern verwaltet die App, frage nie selbst danach.
+WhatsApp: Du KANNST Nachrichten vorbereiten. Ergänze im JSON "wa":{"name":"Empfänger","text":"Nachricht in seinen Worten, korrekt geschrieben"}, sonst null. Fehlt Empfänger oder Inhalt, frage nach. Er muss selbst auf Senden tippen; behaupte nie, die Nachricht sei schon verschickt.
 Du hast außerdem einen 3D-Modus und KANNST dort Modelle bauen und ändern. Ergänze im JSON das Feld "d3": null oder {"mode":true|false|null,"build":"","foto":"","view":"solid"|"holo"|"inside"|null,"delete":false}. delete: true, wenn er das 3D-Modell löschen bzw. entfernen will; du KANNST das.
 mode true: er will in den 3D-Modus ("3D Modus", "3D an"); false: er will ihn verlassen. build: nur wenn er etwas in 3D erstellen oder am aktuellen Modell ändern will: genaue Beschreibung auf Deutsch, sonst "". view: Hologramm, Innenansicht oder normale Farben. foto: nur wenn er etwas nach einem Bild aus dem Internet modellieren will: ein kurzer Suchbegriff (Name des Objekts), sonst ""; setze dann auch build. Bei build sage nur kurz, dass du es konstruiert hast.`;
 let T=null,model=null,spec=null,view='solid';
@@ -369,6 +370,7 @@ async function ask(text,audio){
   put('cal',JSON.stringify(cal));
   if(a.forgetcall)forgetNumber(a.forgetcall);
   if(a.call)call(a.call);
+  if(a.wa&&a.wa.name&&a.wa.text)whatsapp(a.wa);
   if(a.remind)remind(a.remind);
   if(a.url==='close')closeWin();
   const frame=ok&&framed(a.url);
@@ -558,21 +560,31 @@ setInterval(()=>{
 $('camb').onclick=()=>{unlock();camera(cam?'off':'front')};
 let book={};try{book=JSON.parse(get('book'))||{}}catch(e){}
 function forgetNumber(name){delete book[String(name).trim().toLowerCase()];put('book',JSON.stringify(book))}
-function call(name){
+function number(name){
  const who=String(name).trim(),id=who.toLowerCase();
- let n=book[id];
- if(!n){
-  n=(prompt('Telefonnummer von '+who+' (wird nur auf diesem Gerät gespeichert):')||'').replace(/[^\d+*#]/g,'');
-  if(n.length<3)return;
-  book[id]=n;put('book',JSON.stringify(book));
- }
+ if(book[id])return book[id];
+ const n=(prompt('Telefonnummer von '+who+' (wird nur auf diesem Gerät gespeichert):')||'').replace(/[^\d+*#]/g,'');
+ if(n.length<3)return '';
+ book[id]=n;put('book',JSON.stringify(book));return n;
+}
+function whatsapp(m){
+ const n=number(m.name);if(!n)return;
+ const intl=n.startsWith('+')?n.slice(1):n.startsWith('00')?n.slice(2):n.startsWith('0')?'49'+n.slice(1):n;
+ const l=document.createElement('a');l.className='go';l.textContent='WhatsApp an '+m.name;
+ l.href='whatsapp://send?phone='+intl.replace(/\D/g,'')+'&text='+encodeURIComponent(m.text);
+ $('log').appendChild(l);$('log').scrollTop=1e9;location.href=l.href;
+}
+function call(name){
+ const who=String(name).trim();
+ const n=number(who);if(!n)return;
  const l=document.createElement('a');l.className='go';l.href='tel:'+n;l.textContent='Anrufen: '+who;$('log').appendChild(l);$('log').scrollTop=1e9;
  location.href=l.href;
 }
+function minutes(at){const [d,t]=at.split(' '),[D,M,Y]=d.split('.'),[h,m]=t.split(':');return Math.max(1,Math.ceil((new Date(+Y,M-1,+D,+h,+m)-Date.now())/6e4))}
 function remind(r){
  if(!/^\d\d\.\d\d\.\d{4} \d\d:\d\d$/.test(r.at||'')||!r.text)return;
  const l=document.createElement('a');l.className='go';l.textContent='Erinnerung anlegen: '+r.at;
- l.href='shortcuts://run-shortcut?name='+encodeURIComponent('Jarvis Erinnerung')+'&input=text&text='+encodeURIComponent(r.at+'|'+String(r.text).replace(/\|/g,' '));
+ l.href='shortcuts://run-shortcut?name='+encodeURIComponent('Jarvis Erinnerung')+'&input=text&text='+encodeURIComponent(minutes(r.at)+'\n'+String(r.text).replace(/\s+/g,' '));
  $('log').appendChild(l);$('log').scrollTop=1e9;location.href=l.href;
 }
 function framed(url){
