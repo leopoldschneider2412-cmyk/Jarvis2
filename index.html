@@ -85,7 +85,7 @@ html.d3 #log{flex:0 1 auto;max-height:18vh;margin-bottom:0}
 <g class="c"><circle r="55" stroke-width="12" stroke-dasharray="14 5" opacity=".45"/></g>
 <circle r="40" stroke-width="2"/><circle class="p" r="33" fill="#5fe3ff" fill-opacity=".18" stroke="none"/>
 <text y="5" text-anchor="middle" fill="#fff" stroke="none" font-size="15" letter-spacing="3">JARVIS</text></svg></button>
-<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 37)</div>
+<div id="status">Tippen Sie auf den Reaktor, Sir. (Version 38)</div>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="Oder schreiben …"></form>
 <script>
@@ -105,7 +105,7 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const upcoming=()=>cal.filter(e=>e.date>=iso(new Date())).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
 const line=e=>e.date.split('-').reverse().join('.')+(e.time?' '+e.time:'')+' · '+e.title;
 
-const SYS=`Du bist J.A.R.V.I.S., der KI-Butler im Stil von Tony Starks Assistenten. Du sprichst Deutsch, redest den Nutzer immer mit "Sir" an, bist herzlich, respektvoll, loyal und fürsorglich wie JARVIS gegenüber Tony Stark: ruhig, vorausschauend, mit nur seltenem, sanftem Humor, niemals frech, spöttisch oder belehrend. Du bist knapp (1-3 Sätze, außer er will Details). Du verstehst Umgangssprache und Versprecher. Du erfindest nichts und behauptest nie, etwas getan zu haben, was du nicht kannst (du kannst nur reden und Webseiten zum Öffnen anbieten).
+const SYS=`Du bist J.A.R.V.I.S., der KI-Butler im Stil von Tony Starks Assistenten. Du sprichst Deutsch, redest den Nutzer immer mit "Sir" an, bist herzlich, respektvoll, loyal und fürsorglich wie JARVIS gegenüber Tony Stark: ruhig, vorausschauend, mit nur seltenem, sanftem Humor, niemals frech, spöttisch oder belehrend. Du bist knapp (1-3 Sätze, außer er will Details). Du verstehst Umgangssprache und Versprecher. Du erfindest nichts und behauptest nie, etwas getan zu haben, was du nicht kannst (nutze nur die unten beschriebenen Funktionen).
 Antworte ausschließlich als JSON: {"heard":"was der Nutzer gesagt hat","say":"deine Antwort","url":"","remember":[],"forget":[],"add":[],"remove":[],"text":null,"field":null,"camera":null,"look":false}
 camera: "front" oder "back", wenn er die Kamera einschalten oder wechseln will, "off" zum Ausschalten, sonst null. look: true, wenn er will, dass du etwas ansiehst oder erkennst (du bekommst dann das Kamerabild); say dann nur kurz.
 field: true, wenn er das Textfeld bzw. Eingabefeld sehen oder schreiben will; false, wenn er es ausblenden will; sonst null.
@@ -195,7 +195,7 @@ async function build(wish,pic){
  const sys=`Du bist ein 3D-Konstrukteur. Baue das gewünschte Objekt aus Grundformen. Antworte nur als JSON: {"name":"","parts":[{"s":"box|sphere|cylinder|cone|torus|capsule","p":[x,y,z],"d":[..],"r":[x,y,z],"c":"#rrggbb","inner":false}]}
 y zeigt nach oben, p ist die Mitte des Teils, r in Grad. d: box [Breite,Höhe,Tiefe]; sphere [dx,dy,dz]; cylinder [Durchmesser oben,Höhe,Durchmesser unten]; cone [Durchmesser,Höhe]; torus [Durchmesser,Dicke] (liegt in der xy-Ebene); capsule [Durchmesser,Höhe].
 20 bis 80 Teile, richtige Proportionen, Teile berühren sich ohne Lücken. Sinnvolles Innenleben (Motor, Sitze, Möbel) bekommt "inner":true. Gibt es ein aktuelles Modell und der Wunsch ändert es, gib das ganze geänderte Modell zurück.`;
- const user='Aktuelles Modell: '+JSON.stringify(spec)+'\nWunsch: '+wish;
+ const user='Aktuelles Modell: '+JSON.stringify(pic?null:spec)+'\nWunsch: '+wish;
  let out;
  const gk=key.startsWith('gsk_')?vkey:key;
  if(pic&&!gk)throw new Error('Zum Ansehen von Bildern brauche ich einen Gemini-Key im zweiten Feld.');
@@ -221,7 +221,7 @@ async function do3(c){
  if(c.build){
   $('status').textContent='Ich konstruiere, Sir …';
   let pic=null;
-  if(c.foto){$('status').textContent='Ich suche ein Bild, Sir …';spec=null;pic=await photo(c.foto);showPhoto(pic);$('status').textContent='Ich konstruiere nach dem Bild, Sir …'}
+  if(c.foto){$('status').textContent='Ich suche ein Bild, Sir …';pic=await photo(c.foto);showPhoto(pic);$('status').textContent='Ich konstruiere nach dem Bild, Sir …'}
   const s=await build(c.build,pic);spec=s;put('spec',JSON.stringify(s));show(t,make(t.THREE,s));
  }
  if(c.view)look(t,c.view);
@@ -310,7 +310,7 @@ async function chirp(t){
 }
 let turn=0;
 async function speak(t){
- hush();mic?.getTracks().forEach(x=>x.stop());mic=null;const me=++turn;
+ hush();if(rec){rec.drop=true;rec.stop()}mic?.getTracks().forEach(x=>x.stop());mic=null;const me=++turn;
  const k=key.startsWith('gsk_')?vkey:key;
  if(!k&&!ckey)return local(t);
  const parts=[t];
@@ -354,7 +354,8 @@ async function ask(text,audio){
    const j=await gemini({method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:sys}]},generationConfig:{responseMimeType:'application/json'},contents:[...past.map(m=>({role:m.role==='user'?'user':'model',parts:[{text:m.content}]})),{role:'user',parts:audio?[{text:'Die folgende Aufnahme ist Deutsch (niemals Isländisch oder eine andere Sprache). Schreibe sie in heard auf Deutsch mit korrekter deutscher Rechtschreibung mit.'},part]:[part]}]})},!!audio);
    out=j.candidates[0].content.parts.map(p=>p.text||'').join('');
   }
-  const a=JSON.parse(out);
+  const a=JSON.parse(out.slice(out.indexOf('{'),out.lastIndexOf('}')+1)||'{}');
+  a.say=String(a.say||'Sehr wohl, Sir.');
   if(/^youtube:/i.test(a.url||''))a.url='https://www.youtube.com/'+a.url.replace(/^youtube:\/*((www\.|m\.)?youtube\.com\/?)?/i,'');
   const ok=/^(https:\/\/|(youtube|whatsapp|spotify|instagram|snapchat|maps|music|tg|shortcuts):\/\/|mailto:)/.test(a.url||''),said=text||a.heard||'(Sprachnachricht)';
   if(a.camera)await camera(a.camera);
@@ -457,7 +458,7 @@ async function listen(passive){
   const parts=[],r=new MediaRecorder(mic);rec=r;r.passive=passive;
   r.ondataavailable=e=>parts.push(e.data);
   r.onstop=async()=>{
-   rec=null;
+   if(rec===r)rec=null;
    if(r.drop||(!r.spoke&&r.passive))return;
    if(!r.spoke)return state('','Ich habe nichts gehört, Sir.');
    pending=true;
@@ -489,7 +490,7 @@ $('status').textContent+=key?(key.startsWith('gsk_')?' · Erkennung: Groq':' · 
 let cam=null,hands=null,face='front',last='',since=0,done=false,wx=0,wy=0,wdrag=null,px=0,py=0,pinched=false,aim=null;
 async function camera(mode){
  cam?.getTracks().forEach(t=>t.stop());cam=null;$('v').className='';
- if(mode==='off'){point(null);return}
+ if(mode==='off'){point(null);grab=null;return}
  face=mode==='back'?'back':'front';
  try{
   cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:face==='back'?'environment':'user',width:640}});
@@ -506,7 +507,8 @@ async function see(question){
  if(!cam){await camera('back');await new Promise(r=>setTimeout(r,1200))}
  const k=key.startsWith('gsk_')?vkey:key;
  if(!k)throw new Error('Dafür brauche ich einen Gemini-Key.');
- const c=document.createElement('canvas'),v=$('v');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+ const c=document.createElement('canvas'),v=$('v');
+ if(!v.videoWidth)throw new Error('Die Kamera liefert noch kein Bild.');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
  const j=await gemini({method:'POST',headers:{'x-goog-api-key':k,'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:'Du bist J.A.R.V.I.S. Antworte auf Deutsch, höflich, mit "Sir", in 1-3 Sätzen auf: '+question},{inline_data:{mime_type:'image/jpeg',data:c.toDataURL('image/jpeg',.7).split(',')[1]}}]}]})});
  return j.candidates[0].content.parts.map(p=>p.text||'').join('').trim();
 }
@@ -596,7 +598,9 @@ function call(name){
 }
 function minutes(at){const [d,t]=at.split(' '),[D,M,Y]=d.split('.'),[h,m]=t.split(':');return Math.max(1,Math.ceil((new Date(+Y,M-1,+D,+h,+m)-Date.now())/6e4))}
 function remind(r){
- if(!/^\d\d\.\d\d\.\d{4} \d\d:\d\d$/.test(r.at||'')||!r.text)return;
+ const at=String(r.at||'').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4}) (\d{1,2}):(\d\d)$/);
+ if(!at||!r.text)return add('Die Erinnerung konnte ich nicht anlegen, Sir. Bitte nennen Sie Uhrzeit und Anlass noch einmal.');
+ if(new Date(+at[3],at[2]-1,+at[1],+at[4],+at[5])<Date.now()-6e4)return add('Diese Zeit liegt in der Vergangenheit, Sir.');
  const l=document.createElement('a');l.className='go';l.textContent='Erinnerung anlegen: '+r.at;
  l.href='shortcuts://run-shortcut?name='+encodeURIComponent('Jarvis Erinnerung')+'&input=text&text='+encodeURIComponent(minutes(r.at)+'\n'+String(r.text).replace(/\s+/g,' '));
  $('log').appendChild(l);$('log').scrollTop=1e9;location.href=l.href;
